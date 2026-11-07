@@ -1,0 +1,1 @@
+# All desktop dependencies live in runtime/python, outside AstrBot's environment.

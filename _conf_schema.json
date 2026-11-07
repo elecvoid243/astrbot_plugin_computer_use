@@ -1,0 +1,20 @@
+{
+  "python_path": {
+    "type": "string",
+    "default": "",
+    "description": "独立 Python 解释器路径",
+    "hint": "完整离线包留空即可。源码安装时，填写已安装 windows-mcp==0.8.8 的 Python 3.14+ 路径；不能填写 AstrBot 自身的解释器。"
+  },
+  "startup_timeout": {
+    "type": "int",
+    "default": 90,
+    "description": "MCP 启动超时秒数",
+    "hint": "范围为 1–300 秒。修改配置后重载插件。"
+  },
+  "tool_timeout": {
+    "type": "int",
+    "default": 60,
+    "description": "单次桌面工具超时秒数",
+    "hint": "范围为 1–300 秒，且受 AstrBot 当前工具超时限制。超时后暂停工具，避免重复执行输入。"
+  }
+}
