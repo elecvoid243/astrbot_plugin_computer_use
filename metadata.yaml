@@ -1,4 +1,4 @@
-name: astrbot_plugin_windows_mcp
+name: astrbot_plugin_computer_use
 display_name: Windows MCP
 desc: 管理本地 Windows-MCP，内置独立 Python 和离线依赖，仅允许管理员使用桌面工具。
 version: v0.1.2

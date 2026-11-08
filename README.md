@@ -9,8 +9,8 @@
 Windows 10 20H2 属于预期兼容范围，但本插件目前仅在 Windows 11 x64 上做过验证。
 Windows ARM、32 位 Windows、Linux 容器和 WSL 不在此离线包的支持范围内。
 
-1. 在 AstrBot 的插件管理页，通过 ZIP 上传安装 `astrbot_plugin_windows_mcp-0.1.2-win-x64.zip`。
-2. 也可以先解压，把完整的 `astrbot_plugin_windows_mcp` 目录放到 AstrBot 的 `data/plugins/` 中。
+1. 在 AstrBot 的插件管理页，通过 ZIP 上传安装 `astrbot_plugin_computer_use-0.1.2-win-x64.zip`。
+2. 也可以先解压，把完整的 `astrbot_plugin_computer_use` 目录放到 AstrBot 的 `data/plugins/` 中。
 3. 重载插件，或重新启动 AstrBot。完整包无需安装 Python、uv、pip 或 Windows-MCP。
 4. 将自己的账号设为 AstrBot 管理员，发送 `/winmcp status` 检查服务。
 5. 选择支持工具调用的模型。使用截图需要模型支持图片输入；完全本地化时使用本地模型服务。
@@ -81,7 +81,7 @@ Windows-MCP 取得桌面控制权时，顶部会显示“Astrbot正在操作你�
 `startup_timeout` 和 `tool_timeout` 范围为 1–300 秒；单次工具时间还受 AstrBot 的超时限制。
 修改设置后重载插件。
 
-运行数据位于 AstrBot 管理的 `data/plugin_data/astrbot_plugin_windows_mcp/`：
+运行数据位于 AstrBot 管理的 `data/plugin_data/astrbot_plugin_computer_use/`：
 
 - `windows-mcp.toml`：本插件独立的上游配置，不读取用户已有的 Windows-MCP 配置。
 - `workspace/`：私有服务的工作目录。

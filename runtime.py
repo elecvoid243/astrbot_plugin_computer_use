@@ -6,7 +6,7 @@ import sys
 from pathlib import Path
 from typing import Any
 
-SERVER_NAME = "astrbot_plugin_windows_mcp"
+SERVER_NAME = "astrbot_plugin_computer_use"
 
 
 def build_mcp_config(
