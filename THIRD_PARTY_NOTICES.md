@@ -18,3 +18,11 @@ their own licenses. The plugin does not relicense them under its own MIT license
 
 Windows-MCP provides the desktop tools. This plugin independently implements
 AstrBot lifecycle management, access checks, and offline packaging.
+
+The offline archive also includes the DeepSeek Harness CUA runtime:
+
+- DeepSeek Harness (`deepseek-harness-runtime-bin` 0.3.0rc2 and the
+  `@deepseek-ai/dsh-cua-windows` 0.3.0-rc.2 native helper):
+  https://github.com/deepseek-ai/deepseek-harness (MIT).
+- Its license and third-party notices are retained in `runtime/dsh/licenses/`.
+- Exact versions and SHA-256 hashes are recorded in `runtime/manifest.json`.

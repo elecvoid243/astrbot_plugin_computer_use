@@ -36,7 +36,7 @@ def main() -> None:
 
     from windows_mcp.desktop import control_overlay_art
 
-    control_overlay_art._NOTICE_TITLE = "Astrbot正在操作你的电脑"
+    control_overlay_art._NOTICE_TITLE = "Astrbot正在操控你的电脑"
     font_dir = Path(os.environ.get("WINDIR", r"C:\Windows")) / "Fonts"
     chinese_font = next(
         (

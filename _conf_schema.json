@@ -1,9 +1,16 @@
 {
+  "runtime": {
+    "type": "string",
+    "default": "dsh",
+    "options": ["dsh", "windows-mcp"],
+    "description": "CUA 运行时",
+    "hint": "两种运行时互斥，同一时间只启用一种：dsh 是 DeepSeek Harness CUA（默认），windows-mcp 是原来的 Windows-MCP。修改后重载插件生效；/winmcp runtime 可热切换（仅当前进程有效）。"
+  },
   "python_path": {
     "type": "string",
     "default": "",
-    "description": "独立 Python 解释器路径",
-    "hint": "完整离线包留空即可。源码安装时，填写已安装 windows-mcp==0.8.8 的 Python 3.14+ 路径；不能填写 AstrBot 自身的解释器。"
+    "description": "Windows-MCP 的独立 Python 解释器路径",
+    "hint": "仅 windows-mcp 运行时使用。完整离线包留空即可。源码安装时，填写已安装 windows-mcp==0.8.8 的 Python 3.14+ 路径；不能填写 AstrBot 自身的解释器。"
   },
   "startup_timeout": {
     "type": "int",
@@ -13,8 +20,8 @@
   },
   "tool_timeout": {
     "type": "int",
-    "default": 60,
-    "description": "单次桌面工具超时秒数",
-    "hint": "范围为 1–300 秒，且受 AstrBot 当前工具超时限制。超时后暂停工具，避免重复执行输入。"
+    "default": 0,
+    "description": "单次工具超时秒数（0 为按运行时默认）",
+    "hint": "0 表示按运行时默认值（dsh 120 秒、windows-mcp 60 秒）；也可填 1–600 秒。单次调用同时受 AstrBot 当前工具超时限制；超时后暂停工具，避免重复执行输入。"
   }
 }

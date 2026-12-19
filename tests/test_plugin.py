@@ -125,12 +125,23 @@ class PluginTest(unittest.IsolatedAsyncioTestCase):
             add_llm_tools=lambda *tools: self.manager.func_list.extend(tools),
             get_config=lambda umo=None: self.configs.get(umo, {}),
         )
-        self.plugin = self.module.WindowsMCPPlugin(self.context)
-        self.config_patch = patch.object(
-            self.module, "build_mcp_config", return_value={"command": "private-python"}
+        self.plugin = self.module.ComputerUsePlugin(
+            self.context, {"runtime": "windows-mcp"}
         )
-        self.config_patch.start()
-        self.addCleanup(self.config_patch.stop)
+        self.windows_config_patch = patch.object(
+            self.module,
+            "build_windows_mcp_config",
+            return_value={"command": "private-python"},
+        )
+        self.windows_config_patch.start()
+        self.addCleanup(self.windows_config_patch.stop)
+        self.dsh_config_patch = patch.object(
+            self.module,
+            "build_dsh_mcp_config",
+            return_value={"command": "private-dsh"},
+        )
+        self.dsh_config_patch.start()
+        self.addCleanup(self.dsh_config_patch.stop)
 
     def call_context(self, origin="chat-a", sender="admin-a", admin=True):
         """Construct trusted event metadata independent of model arguments.
@@ -377,6 +388,145 @@ class PluginTest(unittest.IsolatedAsyncioTestCase):
         with patch.object(self.access, "fs_access", None):
             result = await self.manager.func_list[0].call(self.call_context())
         self.assertEqual(result, "original result")
+
+    async def test_default_runtime_is_dsh_with_unprefixed_tool_names(self):
+        """Missing runtime setting selects DSH CUA and keeps its tool names."""
+        self.client.tools = [
+            SimpleNamespace(name="cua_get_api_reference"),
+            SimpleNamespace(name="cua_run_code"),
+            SimpleNamespace(name="cua_reset"),
+        ]
+        plugin = self.module.ComputerUsePlugin(self.context)
+        await plugin.initialize()
+        self.assertEqual(plugin._active_runtime, "dsh")
+        self.assertEqual(plugin._tool_timeout, 120.0)
+        self.assertEqual(
+            [tool.name for tool in self.manager.func_list],
+            ["cua_get_api_reference", "cua_run_code", "cua_reset"],
+        )
+        self.assertEqual(
+            self.client.connect_to_server.await_args.args[0]["command"],
+            "private-dsh",
+        )
+
+    async def test_dsh_error_result_does_not_pause_the_runtime(self):
+        """A cua_run_code isError result is an ordinary tool result."""
+        self.client.tools = [
+            SimpleNamespace(name="cua_get_api_reference"),
+            SimpleNamespace(name="cua_run_code"),
+            SimpleNamespace(name="cua_reset"),
+        ]
+        plugin = self.module.ComputerUsePlugin(self.context)
+        await plugin.initialize()
+        self.session.call_tool.return_value = SimpleNamespace(isError=True)
+        result = await self.manager.func_list[1].call(
+            self.call_context(), code="throw new Error('x')", description="x"
+        )
+        self.assertTrue(result.isError)
+        self.assertFalse(plugin._paused)
+
+    async def test_dsh_release_resets_retained_program_state(self):
+        """Releasing desktop ownership clears the DSH program environment."""
+        self.client.tools = [
+            SimpleNamespace(name="cua_get_api_reference"),
+            SimpleNamespace(name="cua_run_code"),
+            SimpleNamespace(name="cua_reset"),
+        ]
+        plugin = self.module.ComputerUsePlugin(self.context)
+        await plugin.initialize()
+        await self.manager.func_list[1].call(
+            self.call_context(), code="inspect(1)", description="x"
+        )
+        self.session.call_tool.reset_mock()
+        event = SimpleNamespace(
+            is_admin=lambda: True,
+            unified_msg_origin="chat-a",
+            get_sender_id=lambda: "admin-a",
+            plain_result=lambda text: text,
+        )
+        messages = [message async for message in plugin.control(event, "release")]
+        self.assertEqual(self.session.call_tool.await_args.kwargs["name"], "cua_reset")
+        self.assertIsNone(plugin._owner)
+        self.assertTrue(messages)
+
+    async def test_dsh_reminder_is_added_to_full_access_system_prompt(self):
+        """The model is told to read the cua API reference before using cua_run_code."""
+        self.client.tools = [
+            SimpleNamespace(name="cua_get_api_reference"),
+            SimpleNamespace(name="cua_run_code"),
+            SimpleNamespace(name="cua_reset"),
+        ]
+        plugin = self.module.ComputerUsePlugin(self.context)
+        await plugin.initialize()
+        req = SimpleNamespace(
+            func_tool=ToolSetStub(
+                ["cua_get_api_reference", "cua_run_code", "cua_reset"]
+            ),
+            system_prompt="base",
+        )
+        await plugin.gate_desktop_tools(
+            SimpleNamespace(unified_msg_origin="chat-a"), req
+        )
+        self.assertIn("cua_get_api_reference", req.system_prompt)
+        self.assertEqual(
+            req.func_tool.names(),
+            ["cua_get_api_reference", "cua_run_code", "cua_reset"],
+        )
+        req.system_prompt = "cua_get_api_reference already"
+        await plugin.gate_desktop_tools(
+            SimpleNamespace(unified_msg_origin="chat-a"), req
+        )
+        self.assertEqual(req.system_prompt, "cua_get_api_reference already")
+
+    async def test_runtime_switch_is_process_local_and_removes_old_tools(self):
+        """The admin runtime command swaps tools without writing configuration."""
+        await self.plugin.initialize()
+        self.assertEqual(self.plugin._tool_timeout, 60.0)
+        self.client.tools = [
+            SimpleNamespace(name="cua_get_api_reference"),
+            SimpleNamespace(name="cua_run_code"),
+            SimpleNamespace(name="cua_reset"),
+        ]
+        event = SimpleNamespace(
+            is_admin=lambda: True,
+            unified_msg_origin="chat-a",
+            get_sender_id=lambda: "admin-a",
+            plain_result=lambda text: text,
+        )
+        messages = [
+            message async for message in self.plugin.control(event, "runtime", "dsh")
+        ]
+        self.assertEqual(self.plugin._active_runtime, "dsh")
+        self.assertEqual(self.plugin._runtime_override, "dsh")
+        self.assertEqual(
+            [tool.name for tool in self.manager.func_list],
+            ["cua_get_api_reference", "cua_run_code", "cua_reset"],
+        )
+        self.assertIn("已切换到 dsh", messages[0])
+
+        self.client.tools = [
+            SimpleNamespace(name="Screenshot"),
+            SimpleNamespace(name="Type"),
+        ]
+        messages = [
+            message
+            async for message in self.plugin.control(event, "runtime", "windows-mcp")
+        ]
+        self.assertEqual(self.plugin._active_runtime, "windows-mcp")
+        self.assertIsNone(self.plugin._runtime_override)
+        self.assertEqual(
+            [tool.name for tool in self.manager.func_list],
+            ["winmcp_Screenshot", "winmcp_Type"],
+        )
+        self.assertIn("已切换到 windows-mcp", messages[0])
+
+    def test_runtime_name_normalization(self):
+        """The runtime setting accepts the two canonical names and small aliases."""
+        self.assertEqual(self.module.normalize_runtime("DSH"), "dsh")
+        self.assertEqual(self.module.normalize_runtime("windows-mcp"), "windows-mcp")
+        self.assertEqual(self.module.normalize_runtime("winmcp"), "windows-mcp")
+        with self.assertRaises(ValueError):
+            self.module.normalize_runtime("other")
 
 
 if __name__ == "__main__":

@@ -11,6 +11,7 @@ import platform
 import shutil
 import subprocess
 import sys
+import tarfile
 import time
 import urllib.error
 import urllib.request
@@ -20,11 +21,35 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 PYTHON_VERSION = "3.14.0"
 MCP_VERSION = "0.8.8"
+DSH_RUNTIME_VERSION = "0.3.0rc2"
+DSH_RUNTIME_WHEEL = (
+    f"deepseek_harness_runtime_bin-{DSH_RUNTIME_VERSION}-py3-none-win_amd64.whl"
+)
+DSH_RUNTIME_WHEEL_URL = (
+    "https://files.pythonhosted.org/packages/08/8b/"
+    "14c50463b89eb3da57555e471ed0a1051a85d4bb48da967fe6538f5c1082/"
+    f"{DSH_RUNTIME_WHEEL}"
+)
+DSH_RUNTIME_WHEEL_SHA256 = (
+    "869fa6783aaf9034771276c6550729380be4cb2414c80a53f5443f076ee1884c"
+)
+DSH_CUA_WINDOWS_VERSION = "0.3.0-rc.2"
+DSH_CUA_WINDOWS_TARBALL = f"dsh-cua-windows-{DSH_CUA_WINDOWS_VERSION}.tgz"
+DSH_CUA_WINDOWS_URL = (
+    "https://registry.npmjs.org/@deepseek-ai/dsh-cua-windows/-/"
+    f"{DSH_CUA_WINDOWS_TARBALL}"
+)
+DSH_CUA_WINDOWS_SHA256 = (
+    "0c4e1d3676b1525791ae664994c01075ef81a27215df8cbba37a381c3ef415f1"
+)
 SOURCE_FILES = (
     "__init__.py",
     "main.py",
     "runtime.py",
     "mcp_entry.py",
+    "dsh_entry.py",
+    "control_indicator_entry.py",
+    "dsh_indicator_plugin.mjs",
     "metadata.yaml",
     "_conf_schema.json",
     "requirements.txt",
@@ -33,6 +58,89 @@ SOURCE_FILES = (
     "THIRD_PARTY_NOTICES.md",
     "pyproject.toml",
 )
+
+
+def prepare_dsh_runtime(cache: Path, runtime: Path) -> dict[str, str]:
+    """Install the DSH CUA runtime and its helper into the offline runtime tree.
+
+    Args:
+        cache: Build download cache directory.
+        runtime: Offline runtime directory next to the plugin sources.
+
+    Returns:
+        File-name to SHA-256 map for the downloaded build inputs.
+
+    Raises:
+        RuntimeError: A downloaded input does not match its pinned SHA-256.
+        OSError: A required bundle member is missing or cannot be written.
+    """
+    wheel = cache / DSH_RUNTIME_WHEEL
+    if not wheel.exists() or (
+        hashlib.sha256(wheel.read_bytes()).hexdigest() != DSH_RUNTIME_WHEEL_SHA256
+    ):
+        wheel.write_bytes(fetch_bytes(DSH_RUNTIME_WHEEL_URL))
+    if hashlib.sha256(wheel.read_bytes()).hexdigest() != DSH_RUNTIME_WHEEL_SHA256:
+        raise RuntimeError(f"DSH runtime wheel checksum mismatch: {wheel.name}")
+    tarball = cache / DSH_CUA_WINDOWS_TARBALL
+    if not tarball.exists() or (
+        hashlib.sha256(tarball.read_bytes()).hexdigest() != DSH_CUA_WINDOWS_SHA256
+    ):
+        tarball.write_bytes(fetch_bytes(DSH_CUA_WINDOWS_URL))
+    if hashlib.sha256(tarball.read_bytes()).hexdigest() != DSH_CUA_WINDOWS_SHA256:
+        raise RuntimeError(f"dsh-cua-windows checksum mismatch: {tarball.name}")
+    dsh_dir = runtime / "dsh"
+    if dsh_dir.exists():
+        shutil.rmtree(dsh_dir)
+    (dsh_dir / "helper").mkdir(parents=True)
+    (dsh_dir / "licenses").mkdir(parents=True)
+    wheel_members = {
+        "deepseek_harness_runtime/runtime/deepseek-harness-sdk-runtime-win-x64.exe": (
+            "deepseek-harness-sdk-runtime-win-x64.exe"
+        ),
+        "deepseek_harness_runtime/runtime/"
+        "deepseek-harness-sdk-runtime-win-x64-rg.exe": (
+            "deepseek-harness-sdk-runtime-win-x64-rg.exe"
+        ),
+        "deepseek_harness_runtime/deepseek-harness-runtime.json": (
+            "deepseek-harness-runtime.json"
+        ),
+    }
+    with zipfile.ZipFile(wheel) as archive:
+        names = set(archive.namelist())
+        for member, destination in wheel_members.items():
+            if member not in names:
+                raise RuntimeError(f"DSH runtime wheel member missing: {member}")
+            (dsh_dir / destination).write_bytes(archive.read(member))
+        for member in archive.namelist():
+            if member.startswith(
+                f"deepseek_harness_runtime_bin-{DSH_RUNTIME_VERSION}."
+                "dist-info/licenses/"
+            ):
+                target = dsh_dir / "licenses" / Path(member).name
+                target.write_bytes(archive.read(member))
+    with tarfile.open(tarball, "r:gz") as archive:
+        marker = "package/native/bin/win-x64/"
+        for member in archive.getmembers():
+            if not member.isfile():
+                continue
+            if member.name.startswith(marker):
+                relative = member.name[len(marker) :]
+                destination = dsh_dir / "helper" / relative
+                destination.parent.mkdir(parents=True, exist_ok=True)
+                source = archive.extractfile(member)
+                if source is None:
+                    raise RuntimeError(f"Unreadable helper member: {member.name}")
+                destination.write_bytes(source.read())
+            elif member.name == "package/LICENSE":
+                (dsh_dir / "licenses" / "dsh-cua-windows-LICENSE.txt").write_bytes(
+                    archive.extractfile(member).read()
+                )
+    if not (dsh_dir / "helper" / "dsh-cua-windows.exe").is_file():
+        raise RuntimeError("The dsh-cua-windows helper was not extracted.")
+    return {
+        wheel.name: DSH_RUNTIME_WHEEL_SHA256,
+        tarball.name: DSH_CUA_WINDOWS_SHA256,
+    }
 
 
 def fetch_bytes(url: str) -> bytes:
@@ -224,6 +332,7 @@ def main() -> None:
             != source["digests"]["sha256"]
         ):
             raise RuntimeError(f"Source archive checksum mismatch: {destination.name}")
+    dsh_inputs = prepare_dsh_runtime(cache, runtime)
     inputs = {
         path.name: hashlib.sha256(path.read_bytes()).hexdigest()
         for path in (python_zip, cache / "pip-26.2.2-py3-none-any.whl")
@@ -241,10 +350,13 @@ def main() -> None:
             if path.is_file()
         }
     )
+    inputs.update(dsh_inputs)
     manifest = {
         "platform": "windows-x64",
         "python": PYTHON_VERSION,
         "windows_mcp": MCP_VERSION,
+        "dsh_runtime": DSH_RUNTIME_VERSION,
+        "dsh_cua_windows": DSH_CUA_WINDOWS_VERSION,
         "inputs_sha256": inputs,
     }
     (runtime / "manifest.json").write_text(
